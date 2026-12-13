@@ -20,3 +20,5 @@ for key in KEYCODE_VOLUME_DOWN KEYCODE_VOLUME_UP KEYCODE_VOLUME_UP; do
 done
 adb logcat -d -s ViOS:I | grep 'Native volume change detected'
 adb logcat -d -s ViOS:I | grep 'Overlay frame drawn'
+
+adb logcat -d -s ViOS:I | grep -E 'Opening motion frames: ([2-9]|[1-9][0-9]+)$'
