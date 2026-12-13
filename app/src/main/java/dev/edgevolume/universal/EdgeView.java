@@ -122,6 +122,7 @@ final class EdgeView extends View {
   capsule(c,reveal,widthMix,level,muteMix,1,false);
   c.restore();
   previousReveal=reveal;previousWidth=widthMix;previousLevel=level;previousMute=muteMix;
+  if(reveal>.05f&&getContext() instanceof VolumeService)((VolumeService)getContext()).frameDrawn(this);
  }
  @Override public boolean onTouchEvent(MotionEvent e){
   float x=right?getWidth()-e.getX():e.getX(),y=e.getY();
