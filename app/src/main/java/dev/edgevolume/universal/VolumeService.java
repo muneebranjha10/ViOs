@@ -37,7 +37,7 @@ public final class VolumeService extends AccessibilityService implements EdgeVie
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final HashSet<Integer> consumed=new HashSet<>();
  private EdgeView view; private int volumeSteps; private boolean currentFrameDrawn;
- private final Runnable visibleWatchdog=()->{if(view!=null&&!closing&&!currentFrameDrawn){report("Opening watchdog: restoring visible panel");view.recoverVisible();handler.postDelayed(()->{if(view!=null&&!closing&&!currentFrameDrawn){verified=false;report("Overlay did not draw; native control retained");remove();}},650);}}; private boolean touching,closing; private int restoreVolume=1,lastVolume=-1; private boolean lastMuted;
+ private final Runnable visibleWatchdog=()->{if(view!=null&&!closing&&!currentFrameDrawn){report("Opening watchdog: restoring visible panel");EdgeView recovering=view;recovering.recoverVisible();handler.postDelayed(()->{if(view==recovering&&!closing&&!currentFrameDrawn){verified=false;report("Overlay did not draw; native control retained");remove();}},650);}}; private boolean touching,closing; private int restoreVolume=1,lastVolume=-1; private boolean lastMuted;
  private final Runnable hide=()->closeAnimated();
  private final Runnable poll=new Runnable(){public void run(){if(view!=null&&!closing){if(!available()){remove();return;}sync(false);if(view!=null)handler.postDelayed(this,200);}}};
  private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if(!enabled()||"right".equals(k)||"position".equals(k))remove();if("replace".equals(k)||"enabled".equals(k))configureKeys();};
