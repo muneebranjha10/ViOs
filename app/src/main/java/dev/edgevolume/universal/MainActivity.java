@@ -1,0 +1,31 @@
+package dev.edgevolume.universal;
+import android.app.Activity;
+import android.os.Bundle;
+import android.content.*;
+import android.provider.Settings;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.View;
+import android.widget.*;
+public class MainActivity extends Activity {
+ private LinearLayout root; private TextView status; private SharedPreferences prefs;
+ private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
+ @Override public void onCreate(Bundle b){super.onCreate(b);prefs=getSharedPreferences("edge",MODE_PRIVATE);
+ ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(24),dp(24),dp(24),dp(24));root.setBackgroundColor(Color.BLACK);scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
+ getWindow().setStatusBarColor(Color.BLACK);getWindow().setNavigationBarColor(Color.BLACK);
+ text("ViOS",40,Color.WHITE,true);text("Universal edge volume",17,0xffaaaaaa,false);
+ status=text("Accessibility",14,0xffaaaaaa,false);
+ button("Enable accessibility",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+ button("Test volume panel",()->{VolumeService s=VolumeService.active;if(s==null||!s.test())Toast.makeText(this,"Enable accessibility and master switch first.",Toast.LENGTH_LONG).show();});
+ text("Controls",21,Color.WHITE,true);toggle("Enable custom volume panel","enabled",true);toggle("Right edge (off = left)","right",false);toggle("Wide slider on first press","wide",true);
+ slider("Vertical position","position",42,15,85,"%");slider("Auto close delay","timeout",2200,1000,5000," ms");
+ text("Media volume only. No root. Hardware key interception varies by device. Calls and locked screens excluded.",14,0xffaaaaaa,false);
+ if(android.os.Build.VERSION.SDK_INT>=35){root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=i.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());v.setPadding(dp(24)+x.left,dp(24)+x.top,dp(24)+x.right,dp(24)+x.bottom);return i;});root.requestApplyInsets();}
+ }
+ private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);t.setPadding(0,dp(8),0,dp(8));root.addView(t);return t;}
+ private void button(String s,Runnable a){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(Color.WHITE);GradientDrawable bg=new GradientDrawable();bg.setColor(0xff1c1c1e);bg.setCornerRadius(dp(16));b.setBackground(bg);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(54));p.topMargin=dp(8);root.addView(b,p);b.setOnClickListener(v->a.run());}
+ private void toggle(String s,String k,boolean d){Switch w=new Switch(this);w.setText(s);w.setTextColor(Color.WHITE);w.setPadding(0,dp(12),0,dp(12));w.setChecked(prefs.getBoolean(k,d));w.setOnCheckedChangeListener((v,b)->prefs.edit().putBoolean(k,b).apply());root.addView(w);}
+ private void slider(String s,String k,int d,int min,int max,String unit){int n=prefs.getInt(k,d);TextView l=text(s+" · "+n+unit,14,0xffcccccc,false);SeekBar bar=new SeekBar(this);bar.setMax(max-min);bar.setProgress(n-min);root.addView(bar);bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int x,boolean u){l.setText(s+" · "+(x+min)+unit);if(u)prefs.edit().putInt(k,x+min).apply();}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});}
+ @Override protected void onResume(){super.onResume();if(status!=null)status.setText(VolumeService.active!=null?"● Accessibility connected":"○ Accessibility not connected");}
+}
