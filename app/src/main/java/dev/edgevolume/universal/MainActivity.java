@@ -24,12 +24,12 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);prefs=getSharedPreferences("edge",MODE_PRIVATE);setVolumeControlStream(AudioManager.STREAM_MUSIC);
  ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(24),dp(24),dp(24),dp(24));root.setBackgroundColor(Color.BLACK);scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
  getWindow().setStatusBarColor(Color.BLACK);getWindow().setNavigationBarColor(Color.BLACK);
- text("ViOS",40,Color.WHITE,true);text("0.1.1 · Detection fix",13,0xffaaaaaa,false);text("Universal edge volume",17,0xffaaaaaa,false);
+ text("ViOS",40,Color.WHITE,true);text("0.1.2 · Motion update",13,0xffaaaaaa,false);text("Universal edge volume",17,0xffaaaaaa,false);
  status=text("Accessibility",14,0xffaaaaaa,false);
  button("Enable accessibility",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
  button("Test volume panel",()->{VolumeService s=VolumeService.active;if(s==null||!s.test())Toast.makeText(this,s==null?"Service not connected. Toggle ViOS off and on in Accessibility settings.":VolumeService.diagnostic,Toast.LENGTH_LONG).show();refreshStatus();});
  button("Copy diagnostics",()->{refreshStatus();android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("ViOS diagnostics",status.getText()+"\nAndroid "+android.os.Build.VERSION.RELEASE+" / "+android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL));Toast.makeText(this,"Diagnostics copied",Toast.LENGTH_SHORT).show();});
- text("Controls",21,Color.WHITE,true);toggle("Enable custom volume panel","enabled",true);toggle("Media volume fallback","fallback",true);toggle("Right edge (off = left)","right",false);toggle("Wide slider on first press","wide",true);
+ text("Controls",21,Color.WHITE,true);toggle("Enable custom volume panel","enabled",true);toggle("Media volume fallback","fallback",true);toggle("Right edge (off = left)","right",false);toggle("Wide slider on first press","wide",false);
  slider("Vertical position","position",42,15,85,"%");slider("Auto close delay","timeout",2200,1000,5000," ms");
  text("Media volume only. Fallback detects changes even without key events; the stock panel may also appear. Calls and locked screens excluded.",14,0xffaaaaaa,false);
  if(android.os.Build.VERSION.SDK_INT>=35){root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=i.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());v.setPadding(dp(24)+x.left,dp(24)+x.top,dp(24)+x.right,dp(24)+x.bottom);return i;});root.requestApplyInsets();}
