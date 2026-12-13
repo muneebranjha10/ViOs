@@ -1,8 +1,6 @@
 package dev.edgevolume.universal;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
+import android.os.SystemClock;
 import android.content.Context;
 import android.graphics.*;
 import android.view.MotionEvent;
@@ -20,7 +18,21 @@ final class EdgeView extends View {
  private boolean dragging,iconTap,narrowTap,expandedTarget,muted,drawn;
  private float reveal,widthMix,level,targetLevel,muteMix,downY;
  private float previousReveal,previousWidth,previousLevel,previousMute;
- private ValueAnimator revealAnim,widthAnim,levelAnim,muteAnim;
+ private final Motion revealAnim=new Motion(),widthAnim=new Motion(),levelAnim=new Motion(),muteAnim=new Motion(),pulseAnim=new Motion();
+ private float pulse,previousPulse;
+ private boolean disposed;
+ private int openingFrames;
+ private static final class Motion {
+  float from,to,value;long duration,start=-1;boolean running;PathInterpolator easing;Runnable done;
+  void begin(float a,float b,long ms,PathInterpolator curve,Runnable end){from=a;to=b;value=a;duration=ms;start=-1;easing=curve;done=end;running=true;}
+  float tick(long now){if(!running)return value;if(start<0)start=now;float t=Math.min(1f,(now-start)/(float)duration);value=from+(to-from)*easing.getInterpolation(t);if(t>=1)running=false;return value;}
+  void stop(float current){running=false;value=current;done=null;}
+ }
+ private void advance(long now){
+  reveal=revealAnim.tick(now);widthMix=widthAnim.tick(now);level=levelAnim.tick(now);muteMix=muteAnim.tick(now);pulse=pulseAnim.tick(now);
+  if(!revealAnim.running&&revealAnim.done!=null){Runnable end=revealAnim.done;revealAnim.done=null;post(()->{if(!disposed&&!revealAnim.running&&reveal<=.003f)end.run();});}
+  if(revealAnim.running||widthAnim.running||levelAnim.running||muteAnim.running||pulseAnim.running)postInvalidateOnAnimation();
+ }
  EdgeView(Context c,boolean right,Listener listener){
   super(c);this.right=right;this.listener=listener;density=getResources().getDisplayMetrics().density;
   setContentDescription("Media volume slider");
@@ -30,38 +42,31 @@ final class EdgeView extends View {
  private float lerp(float a,float b,float f){return a+(b-a)*f;}
  private float span(){return Math.min(dp(190),Math.max(0,getHeight()-dp(64)));}
  private float top(){return (getHeight()-span())*.5f;}
- private float bodyWidth(float mix){return dp(24+30*mix);}
- private float trackInset(float mix){return dp(6+2*mix);}
+ private float bodyWidth(float mix){return dp(28+29*mix);}
+ private float trackInset(float mix){return dp(5);}
  private float fraction(MotionEvent e){return clamp((top()+span()-dp(5)-e.getY())/Math.max(1,span()-dp(10)));}
- private ValueAnimator motion(float from,float to,long duration,PathInterpolator easing,ValueAnimator.AnimatorUpdateListener listener){
-  ValueAnimator a=ValueAnimator.ofFloat(from,to);a.setDuration(duration);a.setInterpolator(easing);a.addUpdateListener(listener);return a;
- }
  void setLevel(float v,boolean m,boolean animate){
   targetLevel=clamp(v);muted=m;float to=m?0:targetLevel,mt=m?1:0;
-  if(levelAnim!=null)levelAnim.cancel();if(muteAnim!=null)muteAnim.cancel();
-  if(!animate){level=to;muteMix=mt;invalidate();return;}
-  levelAnim=motion(level,to,190,new PathInterpolator(.22f,.72f,.28f,1),a->{level=(float)a.getAnimatedValue();postInvalidateOnAnimation();});
-  muteAnim=motion(muteMix,mt,200,new PathInterpolator(.2f,0,.2f,1),a->{muteMix=(float)a.getAnimatedValue();postInvalidateOnAnimation();});
-  levelAnim.start();muteAnim.start();
+  if(!animate){level=to;muteMix=mt;levelAnim.stop(to);muteAnim.stop(mt);invalidate();return;}
+  levelAnim.begin(level,to,170,new PathInterpolator(.24f,.15f,.22f,1),null);
+  muteAnim.begin(muteMix,mt,190,new PathInterpolator(.25f,0,.2f,1),null);postInvalidateOnAnimation();
  }
  void expand(boolean expanded){
   if(expandedTarget==expanded)return;expandedTarget=expanded;
-  if(widthAnim!=null)widthAnim.cancel();
-  widthAnim=motion(widthMix,expanded?1:0,expanded?300:220,new PathInterpolator(.25f,.78f,.22f,1),a->{widthMix=(float)a.getAnimatedValue();postInvalidateOnAnimation();});
-  widthAnim.start();
+  widthAnim.begin(widthMix,expanded?1:0,expanded?235:220,new PathInterpolator(.26f,.12f,.30f,1),null);postInvalidateOnAnimation();
  }
+ void pulse(){
+  if(expandedTarget||reveal<.6f)return;
+  pulseAnim.begin(0,1,300,new PathInterpolator(.25f,0,.65f,1),null);postInvalidateOnAnimation();
+ }
+ private float bulge(float phase){return phase<=0||phase>=1?0:(float)Math.sin(Math.PI*phase);}
  void reveal(boolean show,Runnable finished){
-  if(revealAnim!=null)revealAnim.cancel();
-  revealAnim=motion(reveal,show?1:0,show?270:260,show?new PathInterpolator(.18f,.75f,.25f,1):new PathInterpolator(.4f,0,.32f,1),a->{reveal=(float)a.getAnimatedValue();postInvalidateOnAnimation();});
-  if(finished!=null)revealAnim.addListener(new AnimatorListenerAdapter(){
-   boolean cancelled;
-   @Override public void onAnimationCancel(Animator a){cancelled=true;}
-   @Override public void onAnimationEnd(Animator a){if(!cancelled)finished.run();}
-  });
-  revealAnim.start();
+  if(show&&reveal<.01f)openingFrames=0;
+  revealAnim.begin(reveal,show?1:0,show?210:235,show?new PathInterpolator(.24f,.10f,.28f,1):new PathInterpolator(.52f,0,.72f,1),finished);
+  postInvalidateOnAnimation();
  }
  private void shape(float w,float mix){
-  float t=top(),b=t+span(),shoulder=dp(28+5*mix),bend=dp(13+8*mix);
+  float t=top(),b=t+span(),shoulder=dp(27+9*mix),bend=dp(10+13*mix);
   body.reset();body.moveTo(0,t-shoulder);
   body.cubicTo(0,t-shoulder*.30f,w*.04f,t-shoulder*.12f,w*.52f,t-dp(5));
   body.cubicTo(w*.85f,t+dp(1),w,t+dp(8),w,t+bend);
@@ -71,24 +76,29 @@ final class EdgeView extends View {
   body.close();
  }
  private void color(int color,float opacity){paint.setColor(color);paint.setAlpha(Math.round(Color.alpha(color)*clamp(opacity)));}
- private void capsule(Canvas c,float r,float mix,float vol,float mm,float opacity,boolean ghost){
+ private void capsule(Canvas c,float r,float mix,float vol,float mm,float pulsePhase,float opacity){
   if(r<.003f||opacity<=0)return;
-  c.save();c.scale(r,1);
+  c.save();
   float w=bodyWidth(mix),t=top(),b=t+span(),inset=trackInset(mix);
-  shape(w,mix);color(Color.BLACK,opacity);c.drawPath(body,paint);
-  track.set(inset,t+dp(5),w-inset,b-dp(5));
+  float outer=(w+dp(10)*bulge(pulsePhase)*(1-mix))*r;
+  shape(outer,mix);color(Color.BLACK,opacity);c.drawPath(body,paint);
+  c.clipPath(body);
+  // Translate the capsule out of the edge instead of squeezing its glyph and corners.
+  float shift=(1-r)*(w+dp(4));
+  float trackRight=w-dp(10+mix);
+  track.set(inset-shift,t+dp(5),trackRight-shift,b-dp(5));
   float rad=track.width()*.5f;
-  color(0xff424242,opacity);c.drawRoundRect(track,rad,rad,paint);
-  float amount=clamp(vol);
+  color(0xff424242,opacity*clamp((r-.13f)/.45f));c.drawRoundRect(track,rad,rad,paint);
+  float trackAlpha=clamp((r-.13f)/.45f);float amount=clamp(vol);
   if(amount>.001f){
-   float h=track.height()*amount;
+   float h=Math.max(track.width(),track.height()*amount);h=Math.min(h,track.height());
    float rr=Math.min(rad,h*.5f);
    fill.set(track.left,track.bottom-h,track.right,track.bottom);
-   color(0xfffafafa,opacity);c.drawRoundRect(fill,rr,rr,paint);
+   color(0xfffafafa,opacity*trackAlpha);c.drawRoundRect(fill,rr,rr,paint);
   }
   float iconAlpha=clamp((mix-.35f)/.5f)*opacity*clamp((r-.20f)/.55f);
   if(iconAlpha>.002f){
-   c.save();c.translate(track.centerX(),track.bottom-dp(17));if(right)c.scale(-1,1);
+   c.save();c.translate(track.centerX(),track.bottom-dp(18));if(right)c.scale(-1,1);
    c.scale(density,density);
    int normal=amount>.16f?0xff373737:0xffe3e3e3;
    drawSpeaker(c,normal,iconAlpha*(1-mm),false);
@@ -100,28 +110,38 @@ final class EdgeView extends View {
  private void drawSpeaker(Canvas c,int color,float alpha,boolean silent){
   if(alpha<=.001f)return;
   color(color,alpha);paint.setStyle(Paint.Style.FILL);
-  icon.reset();icon.moveTo(-8,-3);icon.lineTo(-5,-3);icon.lineTo(0,-7);icon.quadTo(1,-7,1,-5);icon.lineTo(1,5);icon.quadTo(1,7,0,7);icon.lineTo(-5,3);icon.lineTo(-8,3);icon.close();c.drawPath(icon,paint);
-  paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.6f);paint.setStrokeCap(Paint.Cap.ROUND);
-  if(silent)c.drawLine(-7,-7,7,7,paint);
-  else{arc.set(-4,-5,6,5);c.drawArc(arc,-55,110,false,paint);arc.set(-7,-8,10,8);c.drawArc(arc,-50,100,false,paint);}
+  icon.reset();
+  // Rounded speaker body, separately spaced waves, traced to the proportions in the reference.
+  icon.moveTo(-8.4f,-4.1f);icon.lineTo(-5.6f,-4.1f);icon.lineTo(-1.1f,-7.7f);
+  icon.cubicTo(.5f,-9,2.0f,-8.0f,2.0f,-6.1f);icon.lineTo(2.0f,6.1f);
+  icon.cubicTo(2.0f,8.0f,.5f,9,-1.1f,7.7f);icon.lineTo(-5.6f,4.1f);icon.lineTo(-8.4f,4.1f);
+  icon.quadTo(-10.1f,4.1f,-10.1f,2.3f);icon.lineTo(-10.1f,-2.3f);icon.quadTo(-10.1f,-4.1f,-8.4f,-4.1f);icon.close();c.drawPath(icon,paint);
+  paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.45f);paint.setStrokeCap(Paint.Cap.ROUND);
+  if(silent){c.drawLine(-6.9f,-8.4f,8.8f,7.6f,paint);}
+  else{
+   icon.reset();icon.moveTo(4.2f,-3.7f);icon.quadTo(7.6f,0,4.2f,3.7f);c.drawPath(icon,paint);
+   icon.reset();icon.moveTo(6.6f,-6.2f);icon.quadTo(12.5f,0,6.6f,6.2f);c.drawPath(icon,paint);
+  }
   paint.setStyle(Paint.Style.FILL);
  }
  @Override protected void onDraw(Canvas c){
-  super.onDraw(c);if(span()<=0)return;
-  if(!drawn){previousReveal=reveal;previousWidth=widthMix;previousLevel=level;previousMute=muteMix;drawn=true;}
+  super.onDraw(c);if(disposed||span()<=0)return;advance(SystemClock.uptimeMillis());
+  if(!drawn){previousReveal=reveal;previousWidth=widthMix;previousLevel=level;previousMute=muteMix;previousPulse=pulse;drawn=true;}
   c.save();if(right){c.translate(getWidth(),0);c.scale(-1,1);}
   // Short temporal exposure: three velocity-dependent samples, not a permanent blur.
-  float velocity=Math.abs(reveal-previousReveal)+Math.abs(widthMix-previousWidth)+Math.abs(level-previousLevel);
+  float velocity=Math.abs(reveal-previousReveal)+Math.abs(widthMix-previousWidth)+Math.abs(level-previousLevel)+Math.abs(bulge(pulse)-bulge(previousPulse))*.2f;
   if(velocity>.012f){
    float intensity=clamp(velocity*5f);
    for(int i=3;i>=1;i--){
     float f=i/4f;
-    capsule(c,lerp(reveal,previousReveal,f),lerp(widthMix,previousWidth,f),lerp(level,previousLevel,f),lerp(muteMix,previousMute,f),intensity*.13f,true);
+    capsule(c,lerp(reveal,previousReveal,f),lerp(widthMix,previousWidth,f),lerp(level,previousLevel,f),lerp(muteMix,previousMute,f),lerp(pulse,previousPulse,f),intensity*.15f);
    }
   }
-  capsule(c,reveal,widthMix,level,muteMix,1,false);
+  capsule(c,reveal,widthMix,level,muteMix,pulse,1);
   c.restore();
-  previousReveal=reveal;previousWidth=widthMix;previousLevel=level;previousMute=muteMix;
+  previousReveal=reveal;previousWidth=widthMix;previousLevel=level;previousMute=muteMix;previousPulse=pulse;
+  if(revealAnim.running&&reveal>.02f&&reveal<.98f&&revealAnim.to==1)openingFrames++;
+  if(!revealAnim.running&&reveal>=.98f&&openingFrames>0){android.util.Log.i("ViOS","Opening motion frames: "+openingFrames);openingFrames=0;}
   if(reveal>.05f&&getContext() instanceof VolumeService)((VolumeService)getContext()).frameDrawn(this);
  }
  @Override public boolean onTouchEvent(MotionEvent e){
@@ -140,5 +160,5 @@ final class EdgeView extends View {
   }
  }
  @Override public boolean performClick(){super.performClick();return true;}
- void dispose(){if(revealAnim!=null)revealAnim.cancel();if(widthAnim!=null)widthAnim.cancel();if(levelAnim!=null)levelAnim.cancel();if(muteAnim!=null)muteAnim.cancel();}
+ void dispose(){disposed=true;revealAnim.stop(reveal);widthAnim.stop(widthMix);levelAnim.stop(level);muteAnim.stop(muteMix);pulseAnim.stop(pulse);}
 }
