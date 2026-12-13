@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -euxo pipefail
 mkdir -p /tmp/vios-smoke
 trap 'adb logcat -d > /tmp/vios-smoke/logcat.txt || true; adb shell dumpsys accessibility > /tmp/vios-smoke/accessibility.txt || true' EXIT
 adb install -r ViOS.apk
@@ -12,7 +12,7 @@ for i in $(seq 1 20); do
   if adb logcat -d -s ViOS:I | grep -q 'Connected; observing native volume'; then break; fi
   sleep 1
 done
-adb logcat -d -s ViOS:I | grep 'Connected; observing native volume'
+adb logcat -d -s ViOS:I | tee /tmp/vios-smoke/vios.txt | grep 'Connected; observing native volume'
 # MainActivity routes hardware volume to media, so either direction should change a non-fixed stream.
 for key in KEYCODE_VOLUME_DOWN KEYCODE_VOLUME_UP KEYCODE_VOLUME_UP; do
   adb shell input keyevent "$key"

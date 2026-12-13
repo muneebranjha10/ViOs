@@ -21,21 +21,7 @@ final class EdgeView extends View {
  private float reveal,widthMix,level,targetLevel,muteMix,downY;
  private float previousReveal,previousWidth,previousLevel,previousMute;
  // Port of Rootless CapsuleView.kt spring integrator (s23_hype, GPL-3.0).
- private final Spring levelAnim=new Spring(),muteAnim=new Spring(),stretchAnim=new Spring();
- // Width samples extracted from the 576x720, 30 fps reference clip.
- private static final float[] OPEN={0,10/46f,22/46f,34/46f,43/46f,50/46f,52/46f,52/46f,50/46f,49/46f,48/46f,47/46f,46/46f,1,1};
- private static final float[] CLOSE={0,2/96f,6/96f,12/96f,23/96f,36/96f,53/96f,74/96f,95/96f,1};
- private static final float[] EXPAND={0,2/50f,5/50f,12/50f,20/50f,30/50f,40/50f,48/50f,54/50f,56/50f,55/50f,54/50f,52/50f,51/50f,1};
- private static final float[] PULSE={0,2/24f,8/24f,16/24f,22/24f,1,1,22/24f,17/24f,11/24f,7/24f,4/24f,2/24f,1/24f,0};
- private final Trace revealAnim=new Trace(),widthAnim=new Trace(),edgeAnim=new Trace();
- private static final class Trace {
-  float value,target,from; float[] samples; long start=-1; boolean running;
-  void reset(float x){value=target=x;running=false;start=-1;}
-  void begin(float to,float[] curve){from=value;target=to;samples=curve;start=-1;running=true;}
-  void tick(long now){if(!running)return;if(start<0)start=now;float at=(now-start)*.03f;int i=(int)at;if(i>=samples.length-1){value=target;running=false;return;}float f=at-i;float a=samples[i],b=samples[i+1];value=from+(target-from)*(a+(b-a)*f);}
-  void pulse(){from=0;target=0;samples=PULSE;start=-1;running=true;}
-  void tickPulse(long now){if(!running)return;if(start<0)start=now;float at=(now-start)*.03f;int i=(int)at;if(i>=samples.length-1){reset(0);return;}value=samples[i]+(samples[i+1]-samples[i])*(at-i);}
- }
+ private final Spring revealAnim=new Spring(),widthAnim=new Spring(),levelAnim=new Spring(),muteAnim=new Spring(),stretchAnim=new Spring(),edgeAnim=new Spring();
  private float pulse,previousPulse,stretch;
  private long lastFrame,stretchUntil,edgeUntil;
  private boolean disposed,opening;
@@ -48,28 +34,31 @@ final class EdgeView extends View {
   void step(float k,float d,float dt){velocity+=((target-value)*k-velocity*d)*dt;value+=velocity*dt;if(Math.abs(target-value)<.002f&&Math.abs(velocity)<.01f){value=target;velocity=0;}}
   boolean moving(){return Math.abs(target-value)>=.002f||Math.abs(velocity)>=.01f;}
  }
+ void recoverVisible(){if(disposed)return;revealAnim.reset(1);reveal=1;opening=false;closeDone=null;lastFrame=0;invalidate();}
  private void advance(long now){
   long nanos=System.nanoTime();
   float elapsed=lastFrame==0?1f/120f:Math.max(.001f,Math.min(.10f,(nanos-lastFrame)/1e9f));
   lastFrame=nanos;
   if(now>=stretchUntil)stretchAnim.aim(0);
-  
+  if(now>=edgeUntil)edgeAnim.aim(0);
   int steps=Math.max(1,Math.min(12,(int)Math.ceil(elapsed*120f)));
   float dt=elapsed/steps;
   for(int i=0;i<steps;i++){
    // Rootless exact-iOS portrait coefficients, default motion factors = 1.
    levelAnim.step(levelAnim.target<=.001f?240f:460f,levelAnim.target<=.001f?30f:40f,dt);
    if(levelAnim.value<0||levelAnim.value>1){levelAnim.value=clamp(levelAnim.value);levelAnim.velocity=0;}
+   widthAnim.step(expandedTarget?440f:560f,expandedTarget?37f:42f,dt);
+   revealAnim.step(revealAnim.target==0?520f:430f,revealAnim.target==0?43f:36f,dt);
    stretchAnim.step(330f,26f,dt);
+   edgeAnim.step(820f,39f,dt);
    muteAnim.step(240f,30f,dt);
   }
-  revealAnim.tick(now);widthAnim.tick(now);edgeAnim.tickPulse(now);
-  reveal=Math.max(0,revealAnim.value);widthMix=Math.max(0,widthAnim.value);level=clamp(levelAnim.value);muteMix=clamp(muteAnim.value);
+  reveal=clamp(revealAnim.value);widthMix=clamp(widthAnim.value);level=clamp(levelAnim.value);muteMix=clamp(muteAnim.value);
   stretch=Math.max(-1.12f,Math.min(1.12f,stretchAnim.value));pulse=clamp(edgeAnim.value);
-  if(revealAnim.target==0&&reveal<=.003f&&!revealAnim.running&&closeDone!=null){
+  if(revealAnim.target==0&&reveal<=.003f&&Math.abs(revealAnim.velocity)<.02f&&closeDone!=null){
    Runnable end=closeDone;closeDone=null;post(()->{if(!disposed&&revealAnim.target==0)end.run();});
   }
-  if(revealAnim.running||widthAnim.running||levelAnim.moving()||muteAnim.moving()||stretchAnim.moving()||edgeAnim.running||now<stretchUntil||now<edgeUntil)postInvalidateOnAnimation();else lastFrame=0;
+  if(revealAnim.moving()||widthAnim.moving()||levelAnim.moving()||muteAnim.moving()||stretchAnim.moving()||edgeAnim.moving()||now<stretchUntil||now<edgeUntil)postInvalidateOnAnimation();else lastFrame=0;
  }
  EdgeView(Context c,boolean right,Listener listener){
   super(c);this.right=right;this.listener=listener;density=getResources().getDisplayMetrics().density;
@@ -78,10 +67,10 @@ final class EdgeView extends View {
  private float dp(float v){return v*density;}
  private float clamp(float v){return Math.max(0,Math.min(1,v));}
  private float lerp(float a,float b,float f){return a+(b-a)*f;}
- private float span(){return Math.min(dp(188),Math.max(0,getHeight()-dp(88)));}
+ private float span(){return Math.min(dp(190),Math.max(0,getHeight()-dp(64)));}
  private float top(){return (getHeight()-span())*.5f;}
- private float bodyWidth(float mix){return dp(24+26*mix);}
- private float trackInset(float mix){return dp(4*clamp(mix));}
+ private float bodyWidth(float mix){return dp(28+29*mix);}
+ private float trackInset(float mix){return dp(5);}
  private float fraction(MotionEvent e){return clamp((top()+span()-dp(5)-e.getY())/Math.max(1,span()-dp(10)));}
  void setLevel(float v,boolean m,boolean animate){
   targetLevel=clamp(v);muted=m;float to=m?0:targetLevel,mt=m?1:0;
@@ -95,47 +84,47 @@ final class EdgeView extends View {
   postInvalidateOnAnimation();
  }
  void expand(boolean expanded){
-  if(expandedTarget==expanded)return;expandedTarget=expanded;widthAnim.begin(expanded?1:0,EXPAND);postInvalidateOnAnimation();
+  if(expandedTarget==expanded)return;expandedTarget=expanded;widthAnim.aim(expanded?1:0);postInvalidateOnAnimation();
  }
  void pulse(){
   if(revealAnim.target==0)return;
-  edgeAnim.pulse();postInvalidateOnAnimation();
+  edgeAnim.aim(1);edgeUntil=SystemClock.uptimeMillis()+95L;postInvalidateOnAnimation();
  }
  private float bulge(float phase){return clamp(phase);}
  void reveal(boolean show,Runnable finished){
   closeDone=show?null:finished;
-  if(show&&reveal<.01f){openingFrames=0;opening=true;revealAnim.reset(0);stretchAnim.reset(0);edgeAnim.reset(0);}
-  revealAnim.begin(show?1:0,show?OPEN:CLOSE);
-  if(!show){stretchAnim.aim(0);edgeAnim.reset(0);stretchUntil=edgeUntil=0;opening=false;}
+  if(show&&reveal<.01f){openingFrames=0;opening=true;revealAnim.reset(.04f);stretchAnim.reset(0);edgeAnim.reset(0);pulse();}
+  revealAnim.aim(show?1:0);
+  if(show){edgeAnim.aim(1);edgeUntil=SystemClock.uptimeMillis()+95L;}
+  else{stretchAnim.aim(0);edgeAnim.aim(0);stretchUntil=edgeUntil=0;opening=false;}
   postInvalidateOnAnimation();
  }
- // Smooth shoulder profile reconstructed from the settled narrow/wide video frames.
  private void shape(float w,float mix,float t,float b){
-  float m=clamp(mix),shoulder=dp(lerp(22,40,m)),bend=dp(lerp(16,25,m));
+  // Continuous tangent at the screen edge and the straight outer wall.
+  float shoulder=dp(42+6*mix),bend=dp(17+10*mix);
   body.reset();body.moveTo(0,t-shoulder);
-  body.cubicTo(0,t-shoulder*.42f,w*.06f,t-shoulder*.20f,w*.42f,t-dp(6));
-  body.cubicTo(w*.72f,t+dp(1),w,t+dp(5),w,t+bend);
+  body.cubicTo(0,t-dp(8),w,t-dp(16),w,t+bend);
   body.lineTo(w,b-bend);
-  body.cubicTo(w,b-dp(5),w*.72f,b-dp(1),w*.42f,b+dp(6));
-  body.cubicTo(w*.06f,b+shoulder*.20f,0,b+shoulder*.42f,0,b+shoulder);body.close();
+  body.cubicTo(w,b+dp(16),0,b+dp(8),0,b+shoulder);
+  body.close();
  }
  private void color(int color,float opacity){paint.setColor(color);paint.setAlpha(Math.round(Color.alpha(color)*clamp(opacity)));}
  private void capsule(Canvas c,float r,float mix,float vol,float mm,float pulsePhase,float opacity){
   if(r<.003f||opacity<=0)return;
   c.save();
   float w=bodyWidth(mix),inset=trackInset(mix);
-  float m=clamp(mix),elastic=stretch*(1-.45f*m);
-  float t=top()+dp(4*m)-Math.max(elastic,0)*dp(5),b=top()+span()-dp(4*m)+Math.max(-elastic,0)*dp(5);
-  float outer=(w+dp(12.5f)*bulge(pulsePhase)*(1-m))*r;
+  float elastic=stretch*(1-.45f*mix);
+  float t=top()-Math.max(elastic,0)*dp(17),b=top()+span()+Math.max(-elastic,0)*dp(17);
+  float cy=(t+b)*.5f,half=(b-t)*.5f*lerp(.64f,1,r);t=cy-half;b=cy+half;
+  float outer=(w+dp(6.5f)*bulge(pulsePhase))*r;
   shape(outer,mix,t,b);color(Color.BLACK,opacity);c.drawPath(body,paint);
   c.clipPath(body);
   // Translate the capsule out of the edge instead of squeezing its glyph and corners.
-  float shift=(1-clamp(r))*(w+dp(4));
-  float slide=dp(12.5f)*bulge(pulsePhase)*(1-m);
-  float trackWidth=dp(lerp(14,36,m));
-  track.set(inset-shift+slide,t,inset-shift+slide+trackWidth,b);
+  float shift=(1-r)*(w+dp(4));
+  float trackRight=w-dp(8+mix);
+  track.set(inset-shift,t+dp(5),trackRight-shift,b-dp(5));
   float rad=track.width()*.5f;
-  color(mix<.35f?0xff272727:0xff424242,opacity*clamp((r-.13f)/.45f));c.drawRoundRect(track,rad,rad,paint);
+  color(0xff424242,opacity*clamp((r-.13f)/.45f));c.drawRoundRect(track,rad,rad,paint);
   float trackAlpha=clamp((r-.13f)/.45f);float amount=clamp(vol);
   if(amount>.001f){
    float h=Math.max(track.width(),track.height()*amount);h=Math.min(h,track.height());
@@ -145,7 +134,7 @@ final class EdgeView extends View {
   }
   float iconAlpha=clamp((mix-.35f)/.5f)*opacity*clamp((r-.20f)/.55f);
   if(iconAlpha>.002f){
-   c.save();c.translate(track.centerX(),track.bottom-dp(17));if(right)c.scale(-1,1);
+   c.save();c.translate(track.centerX(),track.bottom-dp(18));if(right)c.scale(-1,1);
    c.scale(density,density);
    int normal=amount>.16f?0xff373737:0xffe3e3e3;
    drawSpeaker(c,normal,iconAlpha*(1-mm),Math.max(.016f,amount));
@@ -168,9 +157,9 @@ final class EdgeView extends View {
    speakerCut.moveTo(-15f,-10f);speakerCut.lineTo(-11f,-14f);speakerCut.lineTo(14f,10f);speakerCut.lineTo(10f,14f);speakerCut.close();speakerReady=true;
   }
   boolean silent=volume<.015f;
-  float a1=clamp((volume-.015f)/.08f),a2=clamp((volume-.28f)/.23f),a3=0;
+  float a1=clamp((volume-.015f)/.08f),a2=clamp((volume-.28f)/.23f),a3=clamp((volume-.65f)/.24f);
   float end=silent?12.3f:2f+5.4f*a1+4.4f*a2+4.4f*a3;
-  c.save();c.scale(.68f,.68f);c.translate(-(-13f+end)*.5f,0f);
+  c.save();c.scale(.72f,.72f);c.translate(-(-13f+end)*.5f,0f);
   color(tint,opacity);paint.setStyle(Paint.Style.FILL);
   if(silent){
    c.save();c.clipOutPath(speakerCut);c.drawPath(speakerBody,paint);c.restore();
@@ -200,14 +189,14 @@ final class EdgeView extends View {
   c.restore();
   previousReveal=reveal;previousWidth=widthMix;previousLevel=level;previousMute=muteMix;previousPulse=pulse;
   if(opening&&reveal>.02f&&reveal<.98f)openingFrames++;
-  if(opening&&!revealAnim.running&&reveal>=.98f){android.util.Log.i("ViOS","Opening motion frames: "+openingFrames);opening=false;}
+  if(opening&&reveal>=.98f){android.util.Log.i("ViOS","Opening motion frames: "+openingFrames);opening=false;}
   if(reveal>.05f&&getContext() instanceof VolumeService)((VolumeService)getContext()).frameDrawn(this);
  }
  @Override public boolean onTouchEvent(MotionEvent e){
   float x=right?getWidth()-e.getX():e.getX(),y=e.getY();
   switch(e.getActionMasked()){
    case MotionEvent.ACTION_DOWN:
-    if(reveal<.5f||x>bodyWidth(widthMix)*reveal+dp(12.5f)*pulse||y<top()||y>top()+span())return false;
+    if(reveal<.5f||x>bodyWidth(widthMix)*reveal||y<top()||y>top()+span())return false;
     dragging=true;downY=y;narrowTap=widthMix<.55f;iconTap=!narrowTap&&y>top()+span()-dp(35);listener.onTouching(true);expand(true);return true;
    case MotionEvent.ACTION_MOVE:
     if(!dragging)return false;if(Math.abs(y-downY)>dp(5)){iconTap=false;narrowTap=false;}if(!iconTap&&!narrowTap)listener.onDrag(fraction(e));return true;

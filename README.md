@@ -6,3 +6,6 @@ The portrait exact-iOS spring equations and speaker glyph geometry are Java adap
 
 ## 0.1.6 — Video-traced motion
 The edge width, opening overshoot, secondary stretch, wide morph and closing progress are reconstructed from the supplied 30 fps clip. Samples are interpolated on the display frame clock; the Rootless volume-fill spring and speaker geometry remain. Pixel proportions are normalized because source device density is unknown. This is a visual reconstruction, not the original source animation.
+
+## 0.1.7 — Display recovery
+Restores the V0.1.5 Rootless spring renderer after the V0.1.6 runtime smoke test failed. Adds an opening watchdog, fresh overlay test and retains native volume detection. No claim that the failed test establishes a specific renderer defect or that every device is fixed. Exact video geometry remains a future validation task.
