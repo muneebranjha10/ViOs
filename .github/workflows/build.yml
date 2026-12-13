@@ -30,3 +30,23 @@ jobs:
         with:
           name: ViOS-debug
           path: ViOS.apk
+          if-no-files-found: error
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify Accessibility and volume overlay on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: false
+          script: bash tools/smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ViOS-smoke-logs
+          path: /tmp/vios-smoke/
+          if-no-files-found: ignore
